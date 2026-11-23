@@ -125,6 +125,68 @@ Chức năng:
 
 Dùng để đánh giá độ tin cậy của giải thuật IK trước khi triển khai cho ứng dụng hoặc mô phỏng thực tế.
 
+## Jacobian và inverse kinematics
+
+### Derivation của manipulator Jacobian
+
+Với ma trận biến đổi đồng nhất DH, vị trí End-Effector là $p(q)$ và $z_i$ là trục quay của khớp $i$ trong hệ Base. Ma trận Geometric Jacobian:
+
+$$
+J(q)=\begin{bmatrix} J_v\\ J_w \end{bmatrix},\qquad
+J_{v,i}=z_i\times(p-p_i),\qquad
+J_w,z_i
+$$
+
+với `J_v` mô tả tốc độ tuyến tính, `J_w` mô tả tốc độ góc. Script `Manipulator_jacobian.py` tính Jacobian bằng công thức này và kiểm tra lại bằng sai phân số trung tâm:
+
+$$
+J_{v,i}\approx\frac{p(q+\Delta e_i)-p(q-\Delta e_i)}{2\Delta}
+$$
+
+Script này còn in hạng của Jacobian, singular values và manipulability
+$w=\sqrt{\det(J_vJ_v^T)}$ để phát hiện vùng gần kỳ dị.
+
+### IK số bằng Newton-Raphson và DLS
+
+`Inverse_kinematics.py` dùng vòng lặp Newton-Raphson hoặc Damped Least Squares:
+
+$$
+e=p_d-p(q),\qquad
+J^\dagger=J^T(JJ^T+\lambda^2I)^{-1},\qquad
+q_{k+1}=q_k+J^\dagger e
+$$
+
+Newton-Raphson dùng pseudoinverse `pinv(J)`, phù hợp vị trí khi robot dư/thiếu tự do. DLS thêm hệ số $\lambda$ để ổn định gần điểm kỳ dị. Solver pose bổ sung sai lệch vị trí và sai lệch trục-góc trong một ma trận sai số 6 chiều.
+
+### IK phân tích
+
+`Analytical_ik.py` giải đóng cho ba khớp đầu của DH UR3e. Sau khi đã đưa target về hệ phẳng tại frame 3:
+
+$$
+r=\sqrt{p_x^2+p_y^2},\qquad h=L_B-p_z
+$$
+
+và dùng định lý cosine:
+
+$$
+\cos q_3=\frac{r^2+h^2-a_2^2-a_3^2}{2a_2a_3}
+$$
+
+$$
+q_3=\pm\cos^{-1}(\cos q_3),\qquad
+q_2=\operatorname{atan2}(h,r)-\operatorname{atan2}(a_3\sin q_3,a_2+a_3\cos q_3),\qquad
+q_1=\operatorname{atan2}(p_y,p_x)
+$$
+
+File này giải đúng vị trí của frame 3, không giả định target là vị trí EE 6-DOF. Với target EE đầy đủ cần lấy wrist-center/pose frame phù hợp, rồi mới giải ba khớp cuối $q_4,q_5,q_6$; phần này được xử lý ở solver DLS pose hiện có.
+
+Các file kinematics liên quan:
+
+- `Manipulator_jacobian.py`: đạo hàm hình học và kiểm tra Jacobian bằng finite difference.
+- `Analytical_ik.py`: IK phân tích hai-link cho $q_1,q_2,q_3$.
+- `Inverse_kinematics.py`: Newton-Raphson, DLS vị trí và DLS vị trí/hướng.
+- `Inverse_kinematics_mjc.py`: chạy chuỗi IK số trên MuJoCo Viewer.
+
 ## Luồng làm việc của project
 
 Project này đi theo luồng sau:

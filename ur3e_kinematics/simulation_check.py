@@ -31,6 +31,13 @@ def load_mujoco_model(xml_path):
     return model, data
 
 
+def rotation_error_angle(R_fk, R_mj):
+    """Tính góc sai lệch tuyệt đối giữa hai ma trận xoay (radian)."""
+    relative = R_fk.T @ R_mj
+    cosine = np.clip((np.trace(relative) - 1.0) / 2.0, -1.0, 1.0)
+    return np.arccos(cosine)
+
+
 def get_mujoco_ee_pose(model, data, q, site_name=EE_SITE_NAME):
     """Cập nhật góc q vào MuJoCo và lấy Vị trí (3x1) & Ma trận xoay (3x3) của EE"""
     data.qpos[:6] = q
@@ -62,6 +69,14 @@ def validate_fk():
         print(f"[LỖI] {e}")
         return
 
+    # Hệ tọa độ attachment_site khác frame DH End-Effector bằng một phép xoay cố định.
+    # Tính offset tại pose zero, sau đó áp dụng cho mọi pose.
+    q_zero = np.zeros(6)
+    T_fk_zero, _ = forward_kinematics(q_zero, ROBOT_PARAMS)
+    R_fk_zero = T_fk_zero[:3, :3]
+    _, R_mj_zero = get_mujoco_ee_pose(model, data, q_zero)
+    R_fk_to_mj = R_fk_zero.T @ R_mj_zero
+
     # ==========================================================================
     # PHẦN 1: 5 MANUALLY INTERPRETABLE POSES
     # ==========================================================================
@@ -86,7 +101,7 @@ def validate_fk():
 
         # 3. Tính sai số
         pos_err = np.linalg.norm(pos_fk - pos_mj)
-        rot_err = np.linalg.norm(rot_fk - rot_mj)  # Frobenious norm chênh lệch ma trận xoay
+        rot_err = rotation_error_angle(rot_fk @ R_fk_to_mj, rot_mj)
 
         status = "PASSED" if pos_err < 1e-3 else "FAILED"
         print(f"\n[{status}] CONFIG: {name}")
@@ -121,7 +136,7 @@ def validate_fk():
 
         # Tính sai số
         p_err = np.linalg.norm(pos_fk - pos_mj)
-        r_err = np.linalg.norm(rot_fk - rot_mj)
+        r_err = rotation_error_angle(rot_fk @ R_fk_to_mj, rot_mj)
 
         pos_errors.append(p_err)
         rot_errors.append(r_err)
