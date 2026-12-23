@@ -1,154 +1,133 @@
 # Universal Robots UR3e Description (MJCF)
 
-Yêu cầu: MuJoCo 2.3.3 hoặc mới hơn.
+Requirement: MuJoCo 2.3.3 or newer.
 
-## Tổng quan
+## Overview
 
-Package này chứa mô hình robot UR3e dưới dạng MJCF (MuJoCo XML) được xây dựng dựa trên mô hình URDF gốc của Universal Robots. Mục tiêu chính là cung cấp một mô hình robot 6-DOF để kiểm tra động học, mô phỏng, và giải bài toán inverse kinematics (IK) trong môi trường MuJoCo.
+This package contains a UR3e robot model in MJCF (MuJoCo XML), built from the original Universal Robots URDF model. Its main purpose is to provide a 6-DOF robot model for kinematics testing, simulation and inverse kinematics (IK) in MuJoCo.
 
-Project này gồm hai phần chính:
-- `ur3e_robot_description/`: mô hình robot và công cụ hiển thị/visualize.
-- `ur3e_transformation_matrix/`: các script tính toán động học thuận, động học ngược, kiểm tra độ chính xác với MuJoCo.
+The project has two main parts:
+- `ur3e_robot_description/`: the robot model and visualization tool.
+- `ur3e_kinematics/`: scripts for forward kinematics, inverse kinematics and accuracy checks against MuJoCo.
 
-## Cấu trúc project
+## Project structure
 
 ```text
-mujoco_projects/
+UR3e_IntroductionToRobotics/
 ├── ur3e_robot_description/
-│   ├── ur3e.xml                  # Mô hình UR3e trong MuJoCo
-│   ├── view.py                   # Mở viewer để quan sát robot
-│   ├── assets/                   # Mesh và tài nguyên hình học
-│   ├── LICENSE.txt               # Giấy phép
-│   └── README.md                 # Tài liệu mô tả project
+│   ├── ur3e.xml                  # UR3e model for MuJoCo
+│   ├── view.py                   # Opens the viewer to inspect the robot
+│   ├── assets/                   # Meshes and geometry resources
+│   ├── LICENSE.txt               # License
+│   └── README.md                 # Model documentation
 │
-├── ur3e_transformation_matrix/
-│   ├── Forward_kinematics.py     # Tính động học thuận + Jacobian
-│   ├── Inverse_kinematics.py     # Giải IK bằng Newton-Raphson và DLS
-│   ├── Inverse_kinematics_mjc.py # Chạy IK trong MuJoCo viewer
-│   ├── simulation_check.py       # So sánh FK với MuJoCo
+├── ur3e_kinematics/
+│   ├── Forward_kinematics.py     # Forward kinematics + Jacobian
+│   ├── Inverse_kinematics.py     # IK with Newton-Raphson and DLS
+│   ├── Inverse_kinematics_mjc.py # Runs IK in the MuJoCo viewer
+│   ├── Analytical_ik.py          # Analytical IK for q1-q3
+│   ├── Manipulator_jacobian.py   # Jacobian and singularity checks
+│   ├── simulation_check.py       # Compares FK with MuJoCo
 │   ├── IK_testings/
-│   │   └── validate_IK_mjc.py    # Kiểm thử độ chính xác IK trên nhiều pose
-│   └── __pycache__/             # Cache Python (tự sinh)
+│   │   └── validate_IK_mjc.py    # IK accuracy test on multiple poses
+│   └── __pycache__/              # Python cache (auto-generated)
 │
-├── build/                        # Thư mục build ROS/colcon
-├── install/                      # Thư mục cài đặt ROS/colcon
-├── log/                          # Log build/test
-└── ...
+├── .gitignore                    # Files ignored by Git
+└── README.md                     # This file
 ```
 
-## Mô tả từng file / script
+## Files and scripts
 
 ### 1) `ur3e.xml`
-File mô hình robot UR3e dạng XML của MuJoCo, chứa:
-- cấu trúc khớp và liên kết vật lý của robot,
-- mesh/geometry của từng link,
-- actuator điều khiển joint,
-- keyframe pose gốc, 
-- site `attachment_site` dùng để xác định pose cuối tay cầm.
+The MuJoCo XML model of the UR3e. It contains:
+- the joint and link structure,
+- the mesh/geometry of each link,
+- joint actuators,
+- the home pose keyframe,
+- the `attachment_site` site that defines the end-effector pose.
 
-File này là “nguồn dữ liệu chính” để load robot trong MuJoCo và dùng cho mô phỏng, IK, và kiểm tra động học.
+It is the main source for loading the robot in simulation, IK and kinematics checks.
 
 ### 2) `view.py`
-Script mở MuJoCo viewer để hiển thị robot trong giao diện 3D.
+Opens the MuJoCo viewer to display the robot in 3D. It:
+- loads `ur3e.xml`,
+- changes the working directory to the XML folder so mesh paths resolve correctly,
+- creates `MjModel` and `MjData`,
+- runs the passive viewer, sets the camera and steps the simulation.
 
-Chức năng chính:
-- load mô hình `ur3e.xml`,
-- đổi thư mục làm việc về nơi chứa XML để mesh/asset resolve đúng,
-- khởi tạo `MjModel` và `MjData`,
-- chạy passive viewer, điều chỉnh camera và cập nhật từng bước mô phỏng.
-
-Dùng để quan sát robot ở trạng thái mặc định hoặc theo các phản ứng của mô phỏng, tiện cho debugging hình học và visual check.
+Useful for debugging geometry and visual checks.
 
 ### 3) `assets/`
-Thư mục chứa mesh, hình ảnh, hoặc tài sản visual của robot.
-
-Nó được tham chiếu bởi file XML khi MuJoCo load mô hình. Nếu asset không đúng đường dẫn hoặc thiếu, robot sẽ không hiển thị đúng hình dạng.
+Mesh and visual resources referenced by the XML file. Missing or wrong paths will prevent the robot from displaying correctly.
 
 ### 4) `Forward_kinematics.py`
-File chính để tính động học thuận của robot UR3e.
+The main forward kinematics file. It:
+- defines the DH parameters (`ROBOT_PARAMS`),
+- builds the DH table from the joint angles `q = [q1, q2, q3, q4, q5, q6]`,
+- computes the homogeneous matrices `A_i` and `T_0_i`,
+- multiplies them to obtain `T_0_6` (base to end-effector),
+- computes the geometric Jacobian `J(q)` from the joint axes and positions,
+- prints each transformation matrix for debugging.
 
-Chức năng:
-- định nghĩa tham số DH (`ROBOT_PARAMS`),
-- tạo bảng DH từ góc khớp `q = [q1, q2, q3, q4, q5, q6]`,
-- tính ma trận biến đổi đồng nhất `A_i` và `T_0_i`,
-- tích lũy ma trận để tìm `T_0_6` (Base -> End-Effector),
-- tính Jacobian hình học `J(q)` từ các trục quay và vị trí khớp,
-- in từng ma trận biến đổi để debug nếu cần.
-
-Đây là nền tảng để các script khác lấy vị trí và hướng của đầu máy, hoặc giải IK.
+The other scripts use it to get the end-effector position and orientation and to solve IK.
 
 ### 5) `Inverse_kinematics.py`
-File chứa các thuật toán giải động học ngược.
-
-Các hàm chính:
-- `inverse_kinematics_newton_raphson(...)`: giải IK bằng Newton-Raphson.
-- `inverse_kinematics_dls(...)`: giải IK bằng Damped Least Squares (DLS).
-- `compute_orientation_error(...)`: tính sai số hướng giữa 2 ma trận xoay.
-- `inverse_kinematics_pose_dls(...)`: giải IK cho cả vị trí và hướng 6-DOF với trọng số hướng mềm.
-
-File này là module IK chính của project.
+The main IK module. Main functions:
+- `inverse_kinematics_newton_raphson(...)`: IK with Newton-Raphson.
+- `inverse_kinematics_dls(...)`: IK with Damped Least Squares (DLS).
+- `compute_orientation_error(...)`: orientation error between two rotation matrices.
+- `inverse_kinematics_pose_dls(...)`: 6-DOF position and orientation IK with a soft orientation weight.
 
 ### 6) `Inverse_kinematics_mjc.py`
-Script chạy IK trực tiếp trên mô hình MuJoCo.
-
-Chức năng:
-- load mô hình `ur3e.xml`,
-- định nghĩa các waypoint đường đi (point-by-point),
-- dùng `inverse_kinematics_pose_dls` để tìm góc khớp cho từng điểm đích,
-- nội suy chuyển động giữa các pose để robot trượt mượt trong viewer,
-- cập nhật `data.qpos` và render qua MuJoCo viewer.
-
-Dùng khi muốn quan sát robot thực hiện chuyển động theo tuyến đường cố định hoặc test IK trong môi trường 3D thực.
+Runs IK on the MuJoCo model. It:
+- loads `ur3e.xml`,
+- defines point-to-point waypoints,
+- uses `inverse_kinematics_pose_dls` to find the joint angles for each target,
+- interpolates between poses for smooth motion,
+- updates `data.qpos` and renders in the viewer.
 
 ### 7) `simulation_check.py`
-Script kiểm tra độ chính xác của mô hình động học thuận so với MuJoCo.
+Checks the forward kinematics against MuJoCo. It:
+- loads the MuJoCo model,
+- tests several special poses and 20 random poses,
+- computes the end-effector pose with our own FK,
+- reads the pose from MuJoCo,
+- compares position and rotation errors,
+- reports the mean and maximum errors.
 
-Chức năng:
-- nạp mô hình MuJoCo,
-- xét nhiều pose đặc biệt và 20 pose ngẫu nhiên,
-- tính pose đầu cuối bằng phương pháp tự viết (FK),
-- lấy pose thực tế từ MuJoCo,
-- so sánh sai số vị trí và góc xoay,
-- báo kết quả trung bình và lớn nhất của lỗi.
-
-File này giúp xác nhận rằng bảng DH và ma trận biến đổi có đúng với robot thật trong MuJoCo hay chưa.
+It confirms whether the DH table and transformation matrices match the MuJoCo model.
 
 ### 8) `IK_testings/validate_IK_mjc.py`
-Script kiểm thử IK trên nhiều pose ngẫu nhiên trong MuJoCo.
+Tests IK on random poses. It:
+- generates 20 random joint configurations,
+- takes the target pose from MuJoCo,
+- solves IK from a nearby initial pose,
+- compares the end-effector position after IK with the target,
+- reports the number of successes and the mean and maximum position errors.
 
-Chức năng:
-- sinh ngẫu nhiên 20 cấu hình joint,
-- lấy target pose từ MuJoCo, 
-- chạy giải IK từ pose khởi tạo gần đó,
-- so sánh vị trí EE sau khi IK với target mục tiêu,
-- thống kê số lần hội tụ và sai số vị trí trung bình/lớn nhất.
+## Jacobian and inverse kinematics
 
-Dùng để đánh giá độ tin cậy của giải thuật IK trước khi triển khai cho ứng dụng hoặc mô phỏng thực tế.
+### Manipulator Jacobian derivation
 
-## Jacobian và inverse kinematics
-
-### Derivation của manipulator Jacobian
-
-Với ma trận biến đổi đồng nhất DH, vị trí End-Effector là $p(q)$ và $z_i$ là trục quay của khớp $i$ trong hệ Base. Ma trận Geometric Jacobian:
+With the DH homogeneous matrices, $p(q)$ is the end-effector position and $z_i$ is the axis of joint $i$ in the base frame. The geometric Jacobian is:
 
 $$
 J(q)=\begin{bmatrix} J_v\\ J_w \end{bmatrix},\qquad
 J_{v,i}=z_i\times(p-p_i),\qquad
-J_w,z_i
+J_{w,i}=z_i
 $$
 
-với `J_v` mô tả tốc độ tuyến tính, `J_w` mô tả tốc độ góc. Script `Manipulator_jacobian.py` tính Jacobian bằng công thức này và kiểm tra lại bằng sai phân số trung tâm:
+where `J_v` describes linear velocity and `J_w` angular velocity. `Manipulator_jacobian.py` computes the Jacobian with this formula and verifies it by central differences:
 
 $$
 J_{v,i}\approx\frac{p(q+\Delta e_i)-p(q-\Delta e_i)}{2\Delta}
 $$
 
-Script này còn in hạng của Jacobian, singular values và manipulability
-$w=\sqrt{\det(J_vJ_v^T)}$ để phát hiện vùng gần kỳ dị.
+It also prints the rank, singular values and manipulability $w=\sqrt{\det(J_vJ_v^T)}$ to detect near-singular regions.
 
-### IK số bằng Newton-Raphson và DLS
+### Numerical IK: Newton-Raphson and DLS
 
-`Inverse_kinematics.py` dùng vòng lặp Newton-Raphson hoặc Damped Least Squares:
+`Inverse_kinematics.py` iterates with Newton-Raphson or Damped Least Squares:
 
 $$
 e=p_d-p(q),\qquad
@@ -156,17 +135,17 @@ J^\dagger=J^T(JJ^T+\lambda^2I)^{-1},\qquad
 q_{k+1}=q_k+J^\dagger e
 $$
 
-Newton-Raphson dùng pseudoinverse `pinv(J)`, phù hợp vị trí khi robot dư/thiếu tự do. DLS thêm hệ số $\lambda$ để ổn định gần điểm kỳ dị. Solver pose bổ sung sai lệch vị trí và sai lệch trục-góc trong một ma trận sai số 6 chiều.
+Newton-Raphson uses the pseudoinverse `pinv(J)`. DLS adds the factor $\lambda$ for stability near singularities. The pose solver combines the position error and axis-angle orientation error into a 6D error vector.
 
-### IK phân tích
+### Analytical IK
 
-`Analytical_ik.py` giải đóng cho ba khớp đầu của DH UR3e. Sau khi đã đưa target về hệ phẳng tại frame 3:
+`Analytical_ik.py` gives a closed-form solution for the first three joints of the UR3e DH model. With the target expressed for frame 3:
 
 $$
 r=\sqrt{p_x^2+p_y^2},\qquad h=L_B-p_z
 $$
 
-và dùng định lý cosine:
+Using the law of cosines:
 
 $$
 \cos q_3=\frac{r^2+h^2-a_2^2-a_3^2}{2a_2a_3}
@@ -178,41 +157,119 @@ q_2=\operatorname{atan2}(h,r)-\operatorname{atan2}(a_3\sin q_3,a_2+a_3\cos q_3),
 q_1=\operatorname{atan2}(p_y,p_x)
 $$
 
-File này giải đúng vị trí của frame 3, không giả định target là vị trí EE 6-DOF. Với target EE đầy đủ cần lấy wrist-center/pose frame phù hợp, rồi mới giải ba khớp cuối $q_4,q_5,q_6$; phần này được xử lý ở solver DLS pose hiện có.
+This solves the position of frame 3 only, not the full 6-DOF end-effector pose. For a full target, the wrist-center pose is needed before solving $q_4,q_5,q_6$; this is currently handled by the DLS pose solver.
 
-Các file kinematics liên quan:
+Related files:
+- `Manipulator_jacobian.py`: geometric Jacobian and finite-difference check.
+- `Analytical_ik.py`: two-link analytical IK for $q_1,q_2,q_3$.
+- `Inverse_kinematics.py`: Newton-Raphson, position DLS and pose DLS.
+- `Inverse_kinematics_mjc.py`: runs a sequence of numerical IK targets in the MuJoCo viewer.
 
-- `Manipulator_jacobian.py`: đạo hàm hình học và kiểm tra Jacobian bằng finite difference.
-- `Analytical_ik.py`: IK phân tích hai-link cho $q_1,q_2,q_3$.
-- `Inverse_kinematics.py`: Newton-Raphson, DLS vị trí và DLS vị trí/hướng.
-- `Inverse_kinematics_mjc.py`: chạy chuỗi IK số trên MuJoCo Viewer.
+## Workflow
 
-## Luồng làm việc của project
+1. Load the UR3e model from `ur3e.xml`.
+2. Compute forward kinematics with `Forward_kinematics.py`.
+3. Solve inverse kinematics with `Inverse_kinematics.py`.
+4. Verify FK/IK in MuJoCo (`simulation_check.py`, `validate_IK_mjc.py`).
+5. View the robot (`view.py`, `Inverse_kinematics_mjc.py`).
 
-Project này đi theo luồng sau:
+## Notes
 
-1. Load mô hình UR3e từ `ur3e.xml`
-2. Tính động học thuận bằng `Forward_kinematics.py`
-3. Giải động học ngược bằng `Inverse_kinematics.py`
-4. Kiểm tra dữ liệu của thuật toán FK/IK trong MuJoCo (`simulation_check.py`, `validate_IK_mjc.py`)
-5. Hiển thị/quan sát robot trong viewer (`view.py`, `Inverse_kinematics_mjc.py`)
+- Python scripts need an environment with MuJoCo and NumPy.
+- Quick check: run `Forward_kinematics.py` for FK, `Inverse_kinematics.py` for IK and `simulation_check.py` to compare with MuJoCo.
 
-## Ghi chú
+## Course information
 
-- `build/`, `install/`, `log/` là thư mục sinh ra từ quá trình build/colcon chứ không phải là code nguồn chính của robot.
-- Để chạy các script Python, nên sử dụng môi trường có cài MuJoCo và các thư viện NumPy.
-- Nếu muốn kiểm tra nhanh: chạy `Forward_kinematics.py` để xem kết quả FK; chạy `Inverse_kinematics.py` để thử nghiệm IK; chạy `simulation_check.py` để đối chiếu với MuJoCo.
+Class 175802 – Group 10 – Semester 20261 – Instructor: Đỗ Đăng Khoa
 
-## Lịch sử chuyển đổi mô hình
+Members: Vũ Xuân Phúc (group leader), Trịnh Thế Phong, Phạm Đăng Nam, Nguyễn Trọng Viễn
 
-File mô hình này đã được xây dựng theo quy trình chuyển đổi từ URDF sang MJCF:
+**Topic 10:** pick up objects from a table, pass through an elevation waypoint to avoid collisions, and place them on a shelf; control both the position and orientation of the end-effector.
 
-1. Chuyển mesh DAE sang OBJ.
-2. Xử lý geometry bằng `obj2mjcf`.
-3. Giữ lại visual geometry trong MuJoCo.
-4. Thêm `tracking light`, actuator, damping, keyframe.
-5. Tạo collision geometry và scene demo.
+### Status against the assignment
+
+| Work package | Status in the repository |
+|---|---|
+| WP1: model, DH, forward kinematics | Done |
+| WP2: Jacobian, inverse kinematics, singularity | Mostly done; analytical IK only solves q1–q3 |
+| WP3: trajectory generation | Not yet (only linear joint interpolation for display) |
+| WP4: dynamics and control | Not yet |
+| WP5: engineering analysis | Not yet |
+
+## Software versions and installation
+
+Tested with Python 3.13, MuJoCo 4.2.0 and NumPy 2.5.3.
+
+```bash
+git clone https://github.com/PhongTrinh896/UR3e_IntroductionToRobotics.git
+cd UR3e_IntroductionToRobotics
+pip install numpy mujoco
+```
+
+## Reproducing the results
+
+The project does not yet have a single entry point (`main.py`). Run the scripts one by one:
+
+```bash
+cd ur3e_kinematics
+python3 Forward_kinematics.py      # A_i, T06, Jacobian
+python3 Inverse_kinematics.py      # DLS and Newton-Raphson IK
+python3 Analytical_ik.py           # analytical IK for q1-q3
+python3 Manipulator_jacobian.py    # Jacobian and singularity checks
+python3 simulation_check.py        # FK comparison with MuJoCo
+```
+
+View the robot (from the root folder): `python3 ur3e_robot_description/view.py`
+
+**Two files still contain a machine-specific path.** Before running them, set `MODEL_PATH` in `Inverse_kinematics_mjc.py` and `IK_testings/validate_IK_mjc.py` to the path of `ur3e_robot_description/ur3e.xml` on your machine. Then, from the root folder:
+
+```bash
+python3 ur3e_kinematics/Inverse_kinematics_mjc.py
+PYTHONPATH=ur3e_kinematics:. python3 ur3e_kinematics/IK_testings/validate_IK_mjc.py
+```
+
+(The `PYTHONPATH=...` syntax is for Linux/macOS.)
+
+## DH table
+
+| i | α (deg) | a (mm) | d (mm) | θ |
+|---|---|---|---|---|
+| 1 | −90 | 0 | d1 = 151.85 | q1 |
+| 2 | 0 | a2 = 243.65 (see note) | 0 | q2 |
+| 3 | 0 | a3 = 213.20 | 0 | q3 |
+| 4 | −90 | 0 | d4 = 131.05 | q4 |
+| 5 | 90 | 0 | d5 = 85.35 | q5 |
+| 6 | 90 | 0 | d6 = 92.10 | q6 + 180° |
+
+Note: the code uses a2 = 243.65 mm, while the report states 243.55 mm.
+
+## Test results
+
+| Test | Result |
+|---|---|
+| FK vs. MuJoCo, 20 random configurations | Position error: mean 0.98 mm, max 1.67 mm; rotation error 0.000000 rad |
+| Jacobian vs. finite difference (random configuration) | Difference 8.2e-11 |
+| IK (DLS), 20 random configurations | 18/20 passed; mean error 0.63 mm, max 1.19 mm |
+
+The IK results were measured after fixing the path as described above. Errors are relative to the MuJoCo model.
+
+## External libraries
+
+- NumPy: matrix operations, pseudoinverse, SVD.
+- MuJoCo: simulation, visualization and independent verification.
+
+FK, the Jacobian and the IK iterations are implemented by the team.
+
+## Model conversion history
+
+The model was converted from URDF to MJCF:
+
+1. Converted DAE meshes to OBJ.
+2. Processed the geometry with `obj2mjcf`.
+3. Kept the visual geometry in MuJoCo.
+4. Added a tracking light, actuators, damping and a keyframe.
+5. Created collision geometry and a demo scene.
 
 ## License
 
-Mô hình này được phát hành theo giấy phép [BSD-3-Clause License](LICENSE.txt).
+The model is released under the [BSD-3-Clause License](ur3e_robot_description/LICENSE.txt).
